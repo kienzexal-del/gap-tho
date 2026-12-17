@@ -1,0 +1,1216 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Gắp Thỏ</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #141210;
+      font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    /* Khung dọc 9:16 sát mẫu filter */
+    .stage {
+      position: relative;
+      width: min(100vw, 430px, calc(96vh * 9 / 16));
+      height: min(100dvh, calc(min(100vw, 430px) * 16 / 9), 96vh);
+      border-radius: 20px;
+      overflow: hidden;
+      background:
+        radial-gradient(ellipse at 32% 36%, rgba(160, 130, 122, 0.25) 0%, transparent 55%),
+        radial-gradient(ellipse at 65% 68%, rgba(125, 96, 92, 0.22) 0%, transparent 55%),
+        linear-gradient(160deg, #5d4c49 0%, #4b3d3b 48%, #352a28 100%);
+      box-shadow: 0 24px 68px rgba(0, 0, 0, 0.72);
+    }
+
+    @media (max-width: 480px) {
+      .stage {
+        width: 100vw;
+        height: 100dvh;
+        border-radius: 0;
+      }
+    }
+
+    #camVideo {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+      z-index: 1;
+      display: none;
+    }
+    #camVideo.active {
+      display: block;
+    }
+
+    /* Thanh trên cùng gọn, không chạm vào 2 bàn tay */
+    .top-bar {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      z-index: 12;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .turn-hint {
+      padding: 6px 13px;
+      border-radius: 999px;
+      background: rgba(12, 10, 10, 0.52);
+      border: 1.5px solid rgba(255, 255, 255, 0.22);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 700;
+      white-space: nowrap;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+      backdrop-filter: blur(5px);
+    }
+
+    .top-icons {
+      display: flex;
+      flex-direction: row;
+      gap: 7px;
+      pointer-events: auto;
+    }
+
+    .icon-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(255, 255, 255, 0.35);
+      background: rgba(16, 14, 14, 0.48);
+      backdrop-filter: blur(5px);
+      color: #fff;
+      font-size: 15px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.1s ease, background 0.15s ease;
+    }
+    .icon-btn:hover {
+      background: rgba(16, 14, 14, 0.72);
+    }
+    .icon-btn:active {
+      transform: scale(0.92);
+    }
+    .icon-btn.active {
+      border-color: #4dd4ff;
+      background: rgba(14, 165, 233, 0.45);
+    }
+
+    /* Lớp bàn tay & đũa (đặt giống bố cục ảnh mẫu) */
+    .hands-layer {
+      position: absolute;
+      inset: 0;
+      z-index: 7;
+      pointer-events: none;
+    }
+
+    .hand {
+      position: absolute;
+      top: 13.5%;
+      width: 56%;
+      aspect-ratio: 300 / 240;
+      will-change: transform;
+      filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.36));
+    }
+
+    .hand-human {
+      left: -8%;
+    }
+
+    .hand-robot {
+      right: -8%;
+    }
+
+    .hand svg {
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+    }
+
+    .stick-upper,
+    .stick-lower {
+      transition: transform 110ms ease-out;
+    }
+
+    /* Khép đầu đũa khi kẹp thỏ */
+    .hand-human .stick-upper { transform-origin: 146px 104px; }
+    .hand-human .stick-lower { transform-origin: 146px 104px; }
+    .hand-human.pinching .stick-upper { transform: rotate(2.8deg); }
+    .hand-human.pinching .stick-lower { transform: rotate(-2.4deg); }
+
+    .hand-robot .stick-upper { transform-origin: 164px 92px; }
+    .hand-robot .stick-lower { transform-origin: 142px 92px; }
+    .hand-robot.pinching .stick-upper { transform: rotate(4.2deg); }
+    .hand-robot.pinching .stick-lower { transform: rotate(-4.2deg); }
+
+    /* Neo tọa độ chính xác giữa hai đầu đũa */
+    .tip-anchor {
+      position: absolute;
+      width: 2px;
+      height: 2px;
+      pointer-events: none;
+    }
+    .hand-human .tip-anchor {
+      left: 78.7%;
+      top: 89.2%;
+    }
+    .hand-robot .tip-anchor {
+      left: 26.2%;
+      top: 88.8%;
+    }
+
+    /* Lớp chứa thỏ đang bay theo đũa */
+    .grabbed-layer {
+      position: absolute;
+      inset: 0;
+      z-index: 6;
+      pointer-events: none;
+    }
+
+    .floating-bundle {
+      position: absolute;
+      inset: 0;
+      will-change: transform;
+    }
+
+    .floating-rabbit {
+      position: absolute;
+    }
+    .floating-rabbit svg {
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+      filter: drop-shadow(3px 6px 5px rgba(0, 0, 0, 0.4));
+    }
+
+    /* Khu vực thớt gỗ + khay inox + 2 nút (nằm giữa-dưới giống ảnh mẫu) */
+    .play-zone {
+      position: absolute;
+      left: 1.5%;
+      right: 1.5%;
+      bottom: 18%;
+      z-index: 4;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .tray-wrapper {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 600 / 236;
+    }
+
+    .tray-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      filter: drop-shadow(0 12px 18px rgba(0, 0, 0, 0.42));
+    }
+
+    /* 7 con thỏ nằm vừa khít 100% trong lòng khay trắng (minmax(0,1fr) chống tràn cột) */
+    .rabbits-row {
+      position: absolute;
+      left: 13.5%;
+      right: 13%;
+      top: 13%;
+      bottom: 23.5%;
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      align-items: end;
+      z-index: 5;
+    }
+
+    .rabbit-slot {
+      position: relative;
+      min-width: 0;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      overflow: visible;
+    }
+
+    .rabbit-shadow {
+      position: absolute;
+      bottom: 1%;
+      width: 74%;
+      height: 8.5%;
+      border-radius: 50%;
+      background: rgba(45, 56, 72, 0.28);
+      filter: blur(2px);
+      pointer-events: none;
+    }
+    .rabbit-slot.taken .rabbit-shadow {
+      visibility: hidden;
+    }
+
+    .rabbit-slot svg {
+      position: relative;
+      height: 106%;
+      width: auto;
+      max-width: none;
+      flex-shrink: 0;
+      overflow: visible;
+      filter: drop-shadow(1px 2.5px 1.8px rgba(24, 28, 36, 0.36));
+    }
+
+    .rabbit-slot.taken svg {
+      visibility: hidden;
+    }
+
+    /* Khói mùi xanh bốc lượn bên phải con thỏ hỏng */
+    .stink-wave {
+      animation: stinkDrift 1.45s ease-in-out infinite;
+    }
+    .stink-wave.w2 { animation-delay: 0.35s; }
+    .stink-wave.w3 { animation-delay: 0.72s; }
+
+    @keyframes stinkDrift {
+      0%, 100% {
+        transform: translateY(2px);
+        opacity: 0.7;
+      }
+      50% {
+        transform: translateY(-4px);
+        opacity: 1;
+      }
+    }
+
+    /* Hai nút LẤY 2 / LẤY 1 xanh dương sáng viền đen giống ảnh mẫu */
+    .controls {
+      position: relative;
+      z-index: 8;
+      width: 74%;
+      display: flex;
+      justify-content: center;
+      gap: 14px;
+    }
+
+    .action-btn {
+      flex: 1;
+      height: 44px;
+      padding: 1px 8px 0;
+      border-radius: 999px;
+      border: 2.8px solid #121619;
+      background: linear-gradient(180deg, #75e6ff 0%, #52d3fa 55%, #37c1ee 100%);
+      box-shadow:
+        inset 0 2.5px 0 rgba(255, 255, 255, 0.45),
+        inset 0 -2.5px 0 rgba(0, 100, 140, 0.28),
+        0 4px 10px rgba(0, 0, 0, 0.36);
+      color: #ffffff;
+      font-size: clamp(18px, 4.8vw, 22px);
+      font-weight: 900;
+      letter-spacing: 0.5px;
+      line-height: 1.1;
+      text-transform: uppercase;
+      text-shadow:
+        -1.8px -1.8px 0 #101d24,
+         0px   -1.8px 0 #101d24,
+         1.8px -1.8px 0 #101d24,
+        -1.8px  0px   0 #101d24,
+         1.8px  0px   0 #101d24,
+        -1.8px  1.8px 0 #101d24,
+         0px    1.8px 0 #101d24,
+         1.8px  1.8px 0 #101d24,
+         0px    2.8px 0 #101d24;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 90ms ease, filter 120ms ease, background 120ms ease;
+    }
+
+    .action-btn:hover:not(:disabled) {
+      filter: brightness(1.05);
+    }
+
+    .action-btn:active:not(:disabled) {
+      transform: scale(0.95) translateY(1.5px);
+    }
+
+    .action-btn:disabled {
+      cursor: not-allowed;
+      border-color: #0d1519;
+      background: linear-gradient(180deg, #27697a 0%, #164855 100%);
+      box-shadow:
+        inset 0 2px 0 rgba(255, 255, 255, 0.14),
+        0 3px 6px rgba(0, 0, 0, 0.25);
+      color: #c8dde4;
+      text-shadow:
+        -1.4px -1.4px 0 #091a20,
+         1.4px -1.4px 0 #091a20,
+        -1.4px  1.4px 0 #091a20,
+         1.4px  1.4px 0 #091a20;
+    }
+
+    #confettiCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 9;
+    }
+
+    .end-overlay {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 46%;
+      z-index: 11;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      pointer-events: none;
+      animation: popIn 0.28s cubic-bezier(0.22, 1.4, 0.36, 1) forwards;
+    }
+    .end-overlay.show {
+      display: flex;
+    }
+
+    .end-title {
+      font-size: clamp(38px, 10vw, 50px);
+      font-weight: 900;
+      color: #ff4733;
+      text-shadow:
+        -3px -3px 0 #161412,
+         0px -3px 0 #161412,
+         3px -3px 0 #161412,
+        -3px  0px 0 #161412,
+         3px  0px 0 #161412,
+        -3px  3px 0 #161412,
+         0px  3px 0 #161412,
+         3px  3px 0 #161412,
+         0px  6px 0 #161412;
+      letter-spacing: 0.5px;
+    }
+    .end-sub {
+      margin-top: 8px;
+      padding: 4px 14px;
+      border-radius: 999px;
+      background: rgba(15, 15, 15, 0.72);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    @keyframes popIn {
+      0% { transform: scale(0.5); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    .replay-wrap {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 7.5%;
+      z-index: 11;
+      display: none;
+      justify-content: center;
+    }
+    .replay-wrap.show {
+      display: flex;
+    }
+
+    .replay-btn {
+      padding: 9px 28px;
+      border-radius: 999px;
+      border: 3px solid #161412;
+      background: linear-gradient(180deg, #ffe04f 0%, #f59e0b 100%);
+      color: #1e1603;
+      font-size: 16px;
+      font-weight: 900;
+      text-transform: uppercase;
+      box-shadow: 0 5px 14px rgba(0, 0, 0, 0.42);
+      cursor: pointer;
+    }
+    .replay-btn:active {
+      transform: scale(0.95);
+    }
+  </style>
+</head>
+<body>
+  <div class="stage" id="stage">
+    <video id="camVideo" autoplay playsinline muted></video>
+
+    <!-- Gradient dùng chung cho toàn bộ SVG -->
+    <svg width="0" height="0" style="position:absolute;overflow:hidden" aria-hidden="true">
+      <defs>
+        <linearGradient id="woodTopGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#f2c07a" />
+          <stop offset="52%" stop-color="#e3a658" />
+          <stop offset="100%" stop-color="#d28c3e" />
+        </linearGradient>
+        <linearGradient id="woodEdgeGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#c97d31" />
+          <stop offset="100%" stop-color="#965319" />
+        </linearGradient>
+        <linearGradient id="trayRimGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#ffffff" />
+          <stop offset="100%" stop-color="#dfe6ee" />
+        </linearGradient>
+        <linearGradient id="trayBackGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#b5c0cd" />
+          <stop offset="100%" stop-color="#cfd8e3" />
+        </linearGradient>
+        <linearGradient id="trayFloorGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#e5ebf2" />
+          <stop offset="28%" stop-color="#f4f7fb" />
+          <stop offset="100%" stop-color="#ffffff" />
+        </linearGradient>
+
+        <linearGradient id="roastSkinGrad" x1="0.05" y1="0.05" x2="0.95" y2="0.25">
+          <stop offset="0%" stop-color="#f69334" />
+          <stop offset="32%" stop-color="#dd5d18" />
+          <stop offset="72%" stop-color="#b6390b" />
+          <stop offset="100%" stop-color="#7c2006" />
+        </linearGradient>
+        <linearGradient id="rottenSkinGrad" x1="0.05" y1="0.05" x2="0.95" y2="0.25">
+          <stop offset="0%" stop-color="#9d843a" />
+          <stop offset="42%" stop-color="#6e5620" />
+          <stop offset="78%" stop-color="#4c3914" />
+          <stop offset="100%" stop-color="#2c200a" />
+        </linearGradient>
+
+        <linearGradient id="humanSkinGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#f8be8b" />
+          <stop offset="65%" stop-color="#eba46e" />
+          <stop offset="100%" stop-color="#d88954" />
+        </linearGradient>
+        <linearGradient id="humanShadeGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#e29460" />
+          <stop offset="100%" stop-color="#c47442" />
+        </linearGradient>
+
+        <linearGradient id="robotArmorGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#f5f8fc" />
+          <stop offset="52%" stop-color="#d6e0ec" />
+          <stop offset="100%" stop-color="#9fb0c4" />
+        </linearGradient>
+        <linearGradient id="robotJointGrad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#5d6b7c" />
+          <stop offset="55%" stop-color="#394452" />
+          <stop offset="100%" stop-color="#222a34" />
+        </linearGradient>
+        <linearGradient id="stickGrad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#f3c16c" />
+          <stop offset="60%" stop-color="#dc9940" />
+          <stop offset="100%" stop-color="#b46e22" />
+        </linearGradient>
+      </defs>
+    </svg>
+
+    <!-- Thanh trên cùng tách biệt khỏi 2 bàn tay -->
+    <div class="top-bar">
+      <div class="turn-hint" id="turnHint">Lượt bạn • Còn 7 con</div>
+      <div class="top-icons">
+        <button class="icon-btn" id="camBtn" title="Bật/tắt camera nền" type="button">📷</button>
+        <button class="icon-btn active" id="soundBtn" title="Bật/tắt âm thanh" type="button">🔊</button>
+        <button class="icon-btn" id="quickResetBtn" title="Chơi lại (R)" type="button">↻</button>
+      </div>
+    </div>
+
+    <!-- Lớp tay người (trái) & tay robot (phải) theo đúng mô hình ảnh mẫu -->
+    <div class="hands-layer">
+      <!-- Tay người góc trên trái -->
+      <div class="hand hand-human" id="humanHand">
+        <span class="tip-anchor" id="humanTip"></span>
+        <svg viewBox="0 0 300 240" xmlns="http://www.w3.org/2000/svg">
+          <!-- Ngón út & áp út cuộn phía sau dưới lòng bàn tay -->
+          <path d="M126,120 C142,118 164,124 167,134 C169,141 157,146 141,142 C127,139 116,133 114,126 Z"
+                fill="url(#humanShadeGrad)" stroke="#161311" stroke-width="3" stroke-linejoin="round" />
+          <path d="M114,132 C131,131 148,137 149,145 C149,152 136,154 120,149 C106,144 98,139 98,133 Z"
+                fill="#c77847" stroke="#161311" stroke-width="3" stroke-linejoin="round" />
+
+          <!-- Cẳng tay chéo từ góc trên trái + mu bàn tay -->
+          <path d="M-240,-96 L-206,-132 L68,72 C84,66 104,64 124,68 C144,72 162,82 174,94 C180,101 176,112 166,117 C150,126 126,138 96,144 C70,149 48,139 28,120 Z"
+                fill="url(#humanSkinGrad)" stroke="#161311" stroke-width="3.2" stroke-linejoin="round" />
+          <!-- Bóng mềm dọc mép dưới cẳng tay -->
+          <path d="M-212,-102 L38,112 C56,128 76,138 102,136 C118,134 134,128 144,122 C126,136 100,144 74,142 C52,140 34,126 18,110 L-224,-92 Z"
+                fill="#cf7d4a" opacity="0.42" />
+
+          <!-- Đũa dưới (nằm giữa ngón giữa và ngón cái) -->
+          <g class="stick-lower">
+            <polygon points="82,42 93,34 233,215 228,218"
+                     fill="url(#stickGrad)" stroke="#161311" stroke-width="2.9" stroke-linejoin="round" />
+          </g>
+
+          <!-- Ngón giữa cong ôm phía sau đũa dưới -->
+          <path d="M138,76 C158,76 178,86 184,104 C187,114 184,124 176,128 C168,131 159,124 156,113 C152,102 144,94 132,90"
+                fill="url(#humanSkinGrad)" stroke="#161311" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+
+          <!-- Đũa trên (nằm kẹp bởi ngón trỏ và ngón cái) -->
+          <g class="stick-upper">
+            <polygon points="99,32 110,25 242,211 237,214"
+                     fill="url(#stickGrad)" stroke="#161311" stroke-width="2.9" stroke-linejoin="round" />
+          </g>
+
+          <!-- Ngón trỏ vươn cong phía trên kẹp chặt đũa trên -->
+          <path d="M112,68 C134,63 160,67 174,84 C182,94 184,107 178,116 C172,122 162,118 158,108 C153,96 144,88 128,86"
+                fill="url(#humanSkinGrad)" stroke="#161311" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+          <!-- Ngấn khớp ngón trỏ -->
+          <path d="M148,74 C152,79 152,83 148,86" fill="none" stroke="#a65a2e" stroke-width="1.8" stroke-linecap="round" />
+
+          <!-- Ngón cái phía trước ôm ngang hai chiếc đũa (đúng góc cầm đũa trong ảnh mẫu) -->
+          <path d="M56,104 C76,95 104,92 128,98 C144,102 158,110 162,118 C165,124 158,131 146,130 C130,129 112,123 92,124 C74,125 60,122 48,116"
+                fill="#fbc494" stroke="#161311" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round" />
+          <!-- Móng tay nhỏ & nếp khớp ngón cái -->
+          <path d="M148,112 C154,113 158,117 157,122 C153,124 148,123 145,120 Z"
+                fill="#ffe0c2" stroke="#9e5932" stroke-width="1.4" />
+          <path d="M118,104 C121,110 120,115 116,119" fill="none" stroke="#a65a2e" stroke-width="1.8" stroke-linecap="round" />
+          <path d="M76,128 C94,132 114,131 130,127" fill="none" stroke="#a65a2e" stroke-width="1.7" stroke-linecap="round" opacity="0.7" />
+        </svg>
+      </div>
+
+      <!-- Tay robot góc trên phải (giáp trắng-bạc khớp đen đúng ảnh mẫu) -->
+      <div class="hand hand-robot" id="robotHand">
+        <span class="tip-anchor" id="robotTip"></span>
+        <svg viewBox="0 0 300 240" xmlns="http://www.w3.org/2000/svg">
+          <!-- Ngón út & áp út robot cuộn phía dưới -->
+          <path d="M174,126 C160,129 147,138 148,147 C149,154 162,155 174,149 C184,144 190,138 192,131 Z"
+                fill="#b8c6d6" stroke="#161311" stroke-width="3" stroke-linejoin="round" />
+          <path d="M164,136 C167,142 167,146 164,151" fill="none" stroke="#161311" stroke-width="2.4" />
+
+          <!-- Khớp đen cổ tay + cẳng tay giáp trắng kéo dài ngoài mép phải -->
+          <path d="M214,68 L480,-34 L496,24 L230,124 Z"
+                fill="url(#robotJointGrad)" stroke="#161311" stroke-width="3.2" stroke-linejoin="round" />
+          <!-- Các đốt ống giáp trắng trên cẳng tay -->
+          <path d="M242,56 L488,-38 L504,18 L256,112 Z"
+                fill="url(#robotArmorGrad)" stroke="#161311" stroke-width="3.2" stroke-linejoin="round" />
+          <path d="M254,51 L268,107" stroke="#536275" stroke-width="2.4" />
+          <path d="M284,40 L298,96" stroke="#161311" stroke-width="3" />
+          <path d="M324,24 L338,80" stroke="#161311" stroke-width="3" />
+          <!-- Vòng khớp cổ tay chia khía -->
+          <path d="M222,66 C230,82 234,102 232,120" fill="none" stroke="#161311" stroke-width="2.8" />
+          <path d="M234,62 C242,78 246,98 244,116" fill="none" stroke="#161311" stroke-width="2.4" />
+
+          <!-- Đũa trái (dốc đứng hơn, tạo khe chữ V mở giống hệt ảnh mẫu) -->
+          <g class="stick-lower">
+            <polygon points="158,18 171,23 68,214 61,211"
+                     fill="url(#stickGrad)" stroke="#161311" stroke-width="3" stroke-linejoin="round" />
+          </g>
+
+          <!-- Khối lòng bàn tay & các ngón trỏ/giữa giáp trắng có khớp đen rõ nét -->
+          <path d="M168,54 C186,46 212,50 226,64 C236,80 234,106 218,122 C202,134 176,134 158,122 C148,110 152,66 168,54 Z"
+                fill="url(#robotArmorGrad)" stroke="#161311" stroke-width="3.2" stroke-linejoin="round" />
+          <!-- Đường chia giáp mu bàn tay + vòng khớp cầu -->
+          <path d="M188,52 C198,74 200,100 190,126" fill="none" stroke="#5f7085" stroke-width="2.2" />
+          <circle cx="212" cy="94" r="9.5" fill="url(#robotJointGrad)" stroke="#161311" stroke-width="2.6" />
+          <circle cx="212" cy="94" r="4.2" fill="#9fb0c4" stroke="#161311" stroke-width="1.6" />
+
+          <!-- Ngón trỏ robot vòng sang trái ôm lấy đũa trái (2 đốt giáp trắng + khớp đen) -->
+          <path d="M174,56 C158,48 136,52 122,66 L132,80 C144,72 158,70 172,74 Z"
+                fill="url(#robotArmorGrad)" stroke="#161311" stroke-width="3" stroke-linejoin="round" />
+          <circle cx="126" cy="73" r="6.5" fill="url(#robotJointGrad)" stroke="#161311" stroke-width="2.4" />
+          <path d="M120,70 C106,82 100,98 104,110 C108,118 120,116 126,104 C131,94 132,84 134,78 Z"
+                fill="url(#robotArmorGrad)" stroke="#161311" stroke-width="3" stroke-linejoin="round" />
+          <path d="M107,95 L124,99" stroke="#161311" stroke-width="2.4" />
+
+          <!-- Ngón giữa robot cong phía dưới ngón trỏ -->
+          <path d="M168,78 C148,74 128,82 118,98 C113,108 118,120 128,122 C139,124 148,112 156,100"
+                fill="#dce5f0" stroke="#161311" stroke-width="3" stroke-linejoin="round" />
+          <path d="M126,96 L142,105" stroke="#161311" stroke-width="2.4" />
+
+          <!-- Đũa phải (chạy xiên chéo qua trước ngón giữa, bị ngón cái khóa chặt) -->
+          <g class="stick-upper">
+            <polygon points="196,26 209,32 95,213 88,210"
+                     fill="url(#stickGrad)" stroke="#161311" stroke-width="3" stroke-linejoin="round" />
+          </g>
+
+          <!-- Ngón cái robot 2 đốt giáp trắng khóa ngang phía trước cả 2 chiếc đũa -->
+          <path d="M196,94 C180,82 162,78 148,86 L154,106 C168,108 184,114 198,118 C206,112 205,100 196,94 Z"
+                fill="url(#robotArmorGrad)" stroke="#161311" stroke-width="3.1" stroke-linejoin="round" />
+          <circle cx="151" cy="96" r="6.8" fill="url(#robotJointGrad)" stroke="#161311" stroke-width="2.4" />
+          <path d="M148,86 C132,86 116,96 114,108 C113,116 124,120 138,115 C148,112 153,107 156,102 Z"
+                fill="#f4f8fc" stroke="#161311" stroke-width="3.1" stroke-linejoin="round" />
+          <path d="M132,96 C134,102 135,107 133,113" fill="none" stroke="#536275" stroke-width="2" />
+        </svg>
+      </div>
+    </div>
+
+    <!-- Lớp chứa thỏ đang bay theo đũa -->
+    <div class="grabbed-layer" id="grabbedLayer"></div>
+
+    <!-- Khay thỏ & 2 nút bấm -->
+    <div class="play-zone">
+      <div class="tray-wrapper">
+        <svg class="tray-svg" viewBox="0 0 600 236" xmlns="http://www.w3.org/2000/svg">
+          <!-- Thành dày mặt trước thớt gỗ -->
+          <path d="M14,180 L14,205 Q14,220 29,220 L571,220 Q586,220 586,205 L586,180 Z"
+                fill="url(#woodEdgeGrad)" stroke="#151210" stroke-width="4" stroke-linejoin="round" />
+          <!-- Mặt trên thớt gỗ hình thang -->
+          <path d="M58,38 L542,38 Q554,38 558,50 L586,178 Q589,192 574,192 L26,192 Q11,192 14,178 L42,50 Q46,38 58,38 Z"
+                fill="url(#woodTopGrad)" stroke="#151210" stroke-width="4" stroke-linejoin="round" />
+          <!-- Đường vân gỗ mảnh -->
+          <path d="M44,82 Q240,78 556,84" fill="none" stroke="#b97026" stroke-width="2" opacity="0.22" />
+          <path d="M32,130 Q300,126 568,132" fill="none" stroke="#b97026" stroke-width="2" opacity="0.22" />
+          <path d="M24,172 Q300,168 576,174" fill="none" stroke="#a6601c" stroke-width="2" opacity="0.26" />
+          <path d="M26,206 Q300,210 574,206" fill="none" stroke="#6f390c" stroke-width="2" opacity="0.32" />
+
+          <!-- Vành ngoài khay trắng bạc -->
+          <path d="M88,44 L512,44 Q524,44 527,56 L546,164 Q549,179 534,179 L66,179 Q51,179 54,164 L73,56 Q76,44 88,44 Z"
+                fill="url(#trayRimGrad)" stroke="#171b20" stroke-width="3.6" stroke-linejoin="round" />
+
+          <!-- Lòng khay lõm: thành sau & hai bên -->
+          <path d="M93,53 L507,53 Q514,53 515,61 L497,76 L103,76 L85,61 Q86,53 93,53 Z"
+                fill="url(#trayBackGrad)" stroke="#9aa7b8" stroke-width="1.2" />
+          <path d="M85,61 L103,76 L82,169 L72,164 Q70,160 72,155 Z"
+                fill="#ced7e2" stroke="#a4b1c1" stroke-width="1.1" />
+          <path d="M515,61 L497,76 L518,169 L528,164 Q530,160 528,155 Z"
+                fill="#d6dfe9" stroke="#a4b1c1" stroke-width="1.1" />
+          <!-- Đáy khay trắng sáng -->
+          <path d="M103,76 L497,76 L523,166 Q525,169 518,169 L82,169 Q75,169 77,166 Z"
+                fill="url(#trayFloorGrad)" stroke="#aeb9c7" stroke-width="1.2" />
+          <!-- Viền gờ trong tinh tế -->
+          <path d="M93,53 L507,53 Q515,53 517,62 L529,159 Q531,169 519,169 L81,169 Q69,169 71,159 L83,62 Q85,53 93,53 Z"
+                fill="none" stroke="#647284" stroke-width="1.8" />
+        </svg>
+
+        <div class="rabbits-row" id="rabbitsRow"></div>
+      </div>
+
+      <div class="controls">
+        <button class="action-btn" id="btnTake2" type="button">LẤY 2</button>
+        <button class="action-btn" id="btnTake1" type="button">LẤY 1</button>
+      </div>
+    </div>
+
+    <canvas id="confettiCanvas"></canvas>
+
+    <div class="end-overlay" id="endOverlay">
+      <div class="end-title">Bạn thua!</div>
+      <div class="end-sub">Dính con thỏ hỏng cuối cùng</div>
+    </div>
+
+    <div class="replay-wrap" id="replayWrap">
+      <button class="replay-btn" id="btnReset" type="button">Chơi lại</button>
+    </div>
+  </div>
+
+  <script>
+    // Cấu hình khóa cứng luật bẫy 7 con (3k + 1), người chơi luôn đi trước
+    const INITIAL_COUNT = 7;
+    const MAX_TAKE = 2;
+    const STEP = MAX_TAKE + 1;
+
+    if ((INITIAL_COUNT - 1) % STEP !== 0 || INITIAL_COUNT < STEP + 1) {
+      throw new Error(`INITIAL_COUNT phải có dạng ${STEP}k + 1 (ví dụ: 4, 7, 10...)`);
+    }
+
+    // Dựng hình con thỏ quay sát mẫu ảnh: 2 chân trước giơ lên trên trái, 2 tai dài rủ xéo sang phải,
+    // thân thon tẩm gia vị, đùi sau tròn và bàn chân sau cong về góc dưới trái.
+    function createRabbitSVG(index, isRotten) {
+      const fill = isRotten ? 'url(#rottenSkinGrad)' : 'url(#roastSkinGrad)';
+      const dark = isRotten ? '#2e220a' : '#731d05';
+      const midDark = isRotten ? '#473612' : '#9c2d09';
+      const gloss = isRotten ? '#b5aa6b' : '#ffc86e';
+      const tilt = ((index % 3) - 1) * 0.8;
+
+      const surfaceDetails = isRotten
+        ? `
+          <!-- Mảng mốc xanh, đốm thối đen & nhớt nhầy trên con thỏ thứ 7 -->
+          <ellipse cx="32" cy="60" rx="7" ry="5.5" fill="#6eab28" stroke="#2c490f" stroke-width="1.1" opacity="0.92" />
+          <ellipse cx="43" cy="90" rx="8.5" ry="6.5" fill="#7ec030" stroke="#2c490f" stroke-width="1.1" opacity="0.92" />
+          <ellipse cx="27" cy="112" rx="6.5" ry="5" fill="#649e22" stroke="#2c490f" stroke-width="1" />
+          <ellipse cx="40" cy="130" rx="9" ry="7" fill="#d7e0c7" opacity="0.6" />
+          <ellipse cx="34" cy="76" rx="4.5" ry="3.2" fill="#2c220a" opacity="0.8" />
+          <ellipse cx="46" cy="110" rx="5.2" ry="3.6" fill="#2b2009" opacity="0.75" />
+          <circle cx="37" cy="40" r="2.6" fill="#99dc3d" />
+          <circle cx="48" cy="74" r="2.4" fill="#99dc3d" />
+          <circle cx="34" cy="138" r="2.5" fill="#466517" />
+          <circle cx="26" cy="94" r="2.2" fill="#241b07" />
+          <!-- 3 làn khói mùi xanh bốc lên ngay bên phải thân thỏ -->
+          <path class="stink-wave w1" d="M62,92 C69,86 60,79 67,72 C71,67 66,62 65,58"
+                fill="none" stroke="#8ad432" stroke-width="3" stroke-linecap="round" />
+          <path class="stink-wave w2" d="M71,106 C78,99 69,92 76,84 C80,79 75,74 73,69"
+                fill="none" stroke="#a6e64c" stroke-width="2.8" stroke-linecap="round" />
+          <path class="stink-wave w3" d="M64,122 C71,116 62,109 69,102"
+                fill="none" stroke="#7fc42c" stroke-width="2.6" stroke-linecap="round" />
+        `
+        : `
+          <!-- Đường sườn, ánh bóng da giòn & gia vị lá thơm/tiêu giống ảnh mẫu -->
+          <path d="M24,64 C32,61 42,63 48,68" fill="none" stroke="${dark}" stroke-width="1.8" stroke-linecap="round" opacity="0.6" />
+          <path d="M23,79 C32,76 43,78 50,84" fill="none" stroke="${dark}" stroke-width="1.8" stroke-linecap="round" opacity="0.56" />
+          <path d="M24,95 C33,92 44,95 50,101" fill="none" stroke="${dark}" stroke-width="1.7" stroke-linecap="round" opacity="0.52" />
+          <!-- Vệt bóng mỡ nướng sáng ấm -->
+          <path d="M25,49 C28,44 35,44 37,50" fill="none" stroke="${gloss}" stroke-width="2.6" stroke-linecap="round" opacity="0.68" />
+          <path d="M23,72 C25,65 31,64 35,69" fill="none" stroke="${gloss}" stroke-width="2.6" stroke-linecap="round" opacity="0.6" />
+          <path d="M35,121 C43,119 51,126 50,138" fill="none" stroke="${gloss}" stroke-width="3.2" stroke-linecap="round" opacity="0.6" />
+          <ellipse cx="33" cy="135" rx="4.6" ry="9" fill="${gloss}" opacity="0.36" transform="rotate(-12 33 135)" />
+          <!-- Gia vị lá thơm xanh sẫm & tiêu nướng rải tự nhiên -->
+          <ellipse cx="32" cy="57" rx="3" ry="1.5" transform="rotate(-25 32 57)" fill="#45541a" />
+          <ellipse cx="44" cy="75" rx="3.1" ry="1.6" transform="rotate(20 44 75)" fill="#495a1c" />
+          <ellipse cx="29" cy="88" rx="2.8" ry="1.4" transform="rotate(-18 29 88)" fill="#3f4f18" />
+          <ellipse cx="45" cy="103" rx="3" ry="1.6" transform="rotate(28 45 103)" fill="#495a1c" />
+          <ellipse cx="31" cy="117" rx="2.8" ry="1.5" transform="rotate(-30 31 117)" fill="#45541a" />
+          <ellipse cx="44" cy="137" rx="2.9" ry="1.5" transform="rotate(15 44 137)" fill="#3f4f18" />
+          <circle cx="38" cy="65" r="1.6" fill="#461003" />
+          <circle cx="28" cy="73" r="1.7" fill="#3a0d02" />
+          <circle cx="41" cy="91" r="1.8" fill="#4e1203" />
+          <circle cx="34" cy="106" r="1.7" fill="#3a0d02" />
+          <circle cx="47" cy="123" r="1.8" fill="#461003" />
+          <circle cx="26" cy="130" r="1.6" fill="#3a0d02" />
+          <circle cx="38" cy="146" r="1.6" fill="#4e1203" />
+        `;
+
+      return `
+        <svg viewBox="0 0 84 184" xmlns="http://www.w3.org/2000/svg" style="transform: rotate(${tilt}deg)">
+          <!-- Hai chân trước giơ lên cong mềm ở trên trái giống mẫu -->
+          <path d="M21,42 C15,28 11,16 14,9 C16,4 23,5 25,13 C27,21 29,30 31,38 Z"
+                fill="${midDark}" stroke="#191009" stroke-width="2.6" stroke-linejoin="round" />
+          <path d="M29,39 C25,26 24,13 27,7 C30,3 36,6 37,15 C38,23 39,31 40,39 Z"
+                fill="${fill}" stroke="#191009" stroke-width="2.6" stroke-linejoin="round" />
+
+          <!-- Hai tai dài vểnh rủ xéo sang phải (~40 độ xuống dưới, hơi phồng đầu tai giống mẫu) -->
+          <path d="M40,23 C52,20 69,28 76,41 C79,48 72,53 63,48 C53,42 46,36 40,32 Z"
+                fill="${midDark}" stroke="#191009" stroke-width="2.6" stroke-linejoin="round" />
+          <path d="M39,30 C52,32 68,44 74,58 C76,65 68,68 60,61 C51,53 45,45 38,39 Z"
+                fill="${fill}" stroke="#191009" stroke-width="2.6" stroke-linejoin="round" />
+          <path d="M45,36 C54,42 63,50 67,57" fill="none" stroke="${dark}" stroke-width="1.8" stroke-linecap="round" opacity="0.72" />
+
+          <!-- Đuôi tròn nhỏ ở góc dưới phải -->
+          <ellipse cx="57" cy="150" rx="6.2" ry="5.5"
+                   fill="${fill}" stroke="#191009" stroke-width="2.5" />
+
+          <!-- Chân sau bên xa (lớp sau) -->
+          <path d="M21,129 C15,139 13,149 14,157 L7,169 C5,174 12,179 18,175 L28,162 C32,153 32,141 29,132 Z"
+                fill="${midDark}" stroke="#191009" stroke-width="2.5" stroke-linejoin="round" />
+
+          <!-- Đầu + cổ hơi thắt + ngực/bụng béo tròn tự nhiên + hông nở -->
+          <path d="M25,22
+                   C30,15 40,15 45,24
+                   C49,31 46,38 48,47
+                   C54,60 56,77 54,94
+                   C58,108 61,124 55,140
+                   C51,152 39,158 27,154
+                   C17,150 13,136 16,120
+                   C19,105 16,86 18,68
+                   C19,53 18,35 25,22 Z"
+                fill="${fill}" stroke="#191009" stroke-width="2.8" stroke-linejoin="round" />
+
+          <!-- Bóng cháy sẫm dọc mép phải tạo khối 3D -->
+          <path d="M44,48 C50,62 53,80 51,98 C55,112 56,128 50,142 C46,150 39,154 33,154 C41,145 43,130 41,114 C42,94 42,68 39,50 Z"
+                fill="${dark}" opacity="0.44" />
+
+          <!-- Đùi sau to cong mọng + bàn chân sau uốn mềm sang góc dưới trái -->
+          <path d="M34,114
+                   C48,112 59,122 60,136
+                   C61,148 53,157 44,161
+                   L23,177
+                   C16,181 9,176 13,170
+                   L31,155
+                   C23,149 20,139 22,129
+                   C24,121 29,116 34,114 Z"
+                fill="${fill}" stroke="#191009" stroke-width="2.7" stroke-linejoin="round" />
+          <path d="M15,173 L20,171 M17,176 L23,174" stroke="#191009" stroke-width="1.4" stroke-linecap="round" />
+          <path d="M33,123 C28,133 31,145 40,150" fill="none" stroke="${dark}" stroke-width="2" stroke-linecap="round" opacity="0.58" />
+
+          <!-- Nét đầu, mắt nhắm nhỏ -->
+          <path d="M26,30 C29,28 33,28 36,31" fill="none" stroke="#191009" stroke-width="1.8" stroke-linecap="round" />
+          <circle cx="26" cy="25" r="1.4" fill="#191009" />
+
+          ${surfaceDetails}
+        </svg>
+      `;
+    }
+
+    // Âm thanh gõ đũa & thua cuộc nhẹ bằng Web Audio API
+    let soundEnabled = true;
+    let audioCtx = null;
+
+    function ensureAudio() {
+      if (!soundEnabled) return null;
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+      return audioCtx;
+    }
+
+    function playClack(freq = 540) {
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.45, now + 0.08);
+      gain.gain.setValueAtTime(0.16, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.095);
+    }
+
+    function playLoseSound() {
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const notes = [330, 311, 294, 240];
+      notes.forEach((f, i) => {
+        const t = now + i * 0.14;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(f, t);
+        if (i === notes.length - 1) osc.frequency.linearRampToValueAtTime(190, t + 0.35);
+        const dur = i === notes.length - 1 ? 0.36 : 0.13;
+        gain.gain.setValueAtTime(0.07, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + dur + 0.01);
+      });
+    }
+
+    // Tham chiếu DOM
+    const stage = document.getElementById('stage');
+    const rabbitsRow = document.getElementById('rabbitsRow');
+    const grabbedLayer = document.getElementById('grabbedLayer');
+    const humanHand = document.getElementById('humanHand');
+    const robotHand = document.getElementById('robotHand');
+    const humanTip = document.getElementById('humanTip');
+    const robotTip = document.getElementById('robotTip');
+    const btnTake1 = document.getElementById('btnTake1');
+    const btnTake2 = document.getElementById('btnTake2');
+    const btnReset = document.getElementById('btnReset');
+    const quickResetBtn = document.getElementById('quickResetBtn');
+    const turnHint = document.getElementById('turnHint');
+    const endOverlay = document.getElementById('endOverlay');
+    const replayWrap = document.getElementById('replayWrap');
+    const camBtn = document.getElementById('camBtn');
+    const camVideo = document.getElementById('camVideo');
+    const soundBtn = document.getElementById('soundBtn');
+    const confettiCanvas = document.getElementById('confettiCanvas');
+    const confettiCtx = confettiCanvas.getContext('2d');
+
+    let slotElements = [];
+    let takenIndex = 0;
+    let remaining = INITIAL_COUNT;
+    let turn = 'PLAYER';
+    let isAnimating = false;
+    let runId = 0;
+    let mediaStream = null;
+    let confettiRAF = null;
+
+    function buildRabbits() {
+      rabbitsRow.innerHTML = '';
+      slotElements = [];
+      for (let i = 0; i < INITIAL_COUNT; i++) {
+        const slot = document.createElement('div');
+        slot.className = 'rabbit-slot';
+        slot.innerHTML = `<div class="rabbit-shadow"></div>${createRabbitSVG(i, i === INITIAL_COUNT - 1)}`;
+        rabbitsRow.appendChild(slot);
+        slotElements.push(slot);
+      }
+    }
+
+    function wait(ms, currentRunId) {
+      return new Promise((resolve) => {
+        setTimeout(() => resolve(currentRunId === runId), ms);
+      });
+    }
+
+    function updateUI() {
+      const canAct = turn === 'PLAYER' && !isAnimating && remaining > 0;
+      btnTake1.disabled = !(canAct && remaining >= 1);
+      btnTake2.disabled = !(canAct && remaining >= 2);
+
+      if (turn === 'GAME_OVER') {
+        turnHint.textContent = 'Hết game • Bot thắng';
+      } else if (turn === 'BOT') {
+        turnHint.textContent = `Lượt Bot • Còn ${remaining} con`;
+      } else {
+        turnHint.textContent = remaining === 1
+          ? 'Chỉ còn con thỏ hỏng!'
+          : `Lượt bạn • Còn ${remaining} con`;
+      }
+    }
+
+    function launchConfetti() {
+      if (confettiRAF) cancelAnimationFrame(confettiRAF);
+      const w = stage.clientWidth;
+      const h = stage.clientHeight;
+      confettiCanvas.width = w;
+      confettiCanvas.height = h;
+
+      const colors = ['#f43f5e', '#facc15', '#22c55e', '#38bdf8', '#a855f7', '#fb923c'];
+      const particles = Array.from({ length: 44 }, () => {
+        const angle = -Math.PI / 2 + (Math.random() - 0.5) * 1.45;
+        const speed = 3.2 + Math.random() * 5.2;
+        return {
+          x: w * 0.5 + (Math.random() - 0.5) * 40,
+          y: h * 0.56,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          sizeW: 6 + Math.random() * 6,
+          sizeH: 8 + Math.random() * 8,
+          color: colors[Math.floor(Math.random() * colors.length)],
+          rot: Math.random() * Math.PI * 2,
+          vrot: (Math.random() - 0.5) * 0.25,
+          life: 1,
+        };
+      });
+
+      function tick() {
+        confettiCtx.clearRect(0, 0, w, h);
+        let alive = false;
+        particles.forEach((p) => {
+          p.vy += 0.14;
+          p.x += p.vx;
+          p.y += p.vy;
+          p.rot += p.vrot;
+          p.life -= 0.011;
+          if (p.life > 0) {
+            alive = true;
+            confettiCtx.save();
+            confettiCtx.globalAlpha = Math.max(0, p.life);
+            confettiCtx.translate(p.x, p.y);
+            confettiCtx.rotate(p.rot);
+            confettiCtx.fillStyle = p.color;
+            confettiCtx.fillRect(-p.sizeW / 2, -p.sizeH / 2, p.sizeW, p.sizeH);
+            confettiCtx.restore();
+          }
+        });
+        if (alive) {
+          confettiRAF = requestAnimationFrame(tick);
+        } else {
+          confettiCtx.clearRect(0, 0, w, h);
+          confettiRAF = null;
+        }
+      }
+      tick();
+    }
+
+    // Hoạt ảnh gắp (đo đúng bounding rect của thẻ <svg> để không bị lệch/nhảy kích thước)
+    async function animateGrab(actor, startIdx, count, currentRunId) {
+      const isPlayer = actor === 'PLAYER';
+      const hand = isPlayer ? humanHand : robotHand;
+      const tip = isPlayer ? humanTip : robotTip;
+
+      const stageRect = stage.getBoundingClientRect();
+      const targets = slotElements.slice(startIdx, startIdx + count);
+      const svgEls = targets.map((el) => el.querySelector('svg'));
+      const rects = svgEls.map((el) => el.getBoundingClientRect());
+
+      const minLeft = Math.min(...rects.map((r) => r.left));
+      const maxRight = Math.max(...rects.map((r) => r.right));
+      const targetX = (minLeft + maxRight) / 2;
+      const targetY = rects[0].top + rects[0].height * 0.42;
+
+      hand.style.transition = 'none';
+      hand.style.transform = 'translate(0px, 0px)';
+      hand.getBoundingClientRect();
+
+      const tipRect = tip.getBoundingClientRect();
+      const dx = targetX - (tipRect.left + tipRect.width / 2);
+      const dy = targetY - (tipRect.top + tipRect.height / 2);
+
+      // 1. Đưa đũa xuống gắp vào giữa thân thỏ
+      hand.style.transition = 'transform 290ms cubic-bezier(0.22, 1, 0.36, 1)';
+      hand.style.transform = `translate(${dx}px, ${dy}px)`;
+      if (!(await wait(300, currentRunId))) return false;
+
+      // 2. Kẹp đũa & chuyển bản sao SVG sang lớp bay
+      hand.classList.add('pinching');
+      playClack(isPlayer ? 620 : 410);
+
+      const bundle = document.createElement('div');
+      bundle.className = 'floating-bundle';
+      const originX = targetX - stageRect.left;
+      const originY = targetY - stageRect.top;
+      bundle.style.transformOrigin = `${originX}px ${originY}px`;
+
+      targets.forEach((slotEl, i) => {
+        const r = rects[i];
+        const wrap = document.createElement('div');
+        wrap.className = 'floating-rabbit';
+        wrap.style.left = `${r.left - stageRect.left}px`;
+        wrap.style.top = `${r.top - stageRect.top}px`;
+        wrap.style.width = `${r.width}px`;
+        wrap.style.height = `${r.height}px`;
+        wrap.appendChild(svgEls[i].cloneNode(true));
+        bundle.appendChild(wrap);
+        slotEl.classList.add('taken');
+      });
+      grabbedLayer.appendChild(bundle);
+
+      if (!(await wait(110, currentRunId))) return false;
+
+      // 3. Kéo nghiêng thỏ bay ra khỏi khung hình
+      const shiftX = (isPlayer ? -0.45 : 0.45) * stageRect.width;
+      const shiftY = -0.36 * stageRect.height;
+      const tiltDeg = isPlayer ? -11 : 11;
+
+      hand.style.transition = 'transform 420ms cubic-bezier(0.4, 0, 0.88, 0.55)';
+      bundle.style.transition = 'transform 420ms cubic-bezier(0.4, 0, 0.88, 0.55)';
+      hand.style.transform = `translate(${dx + shiftX}px, ${dy + shiftY}px)`;
+      bundle.style.transform = `translate(${shiftX}px, ${shiftY}px) rotate(${tiltDeg}deg)`;
+
+      if (!(await wait(430, currentRunId))) return false;
+
+      // 4. Thu tay về vị trí chờ
+      bundle.remove();
+      hand.classList.remove('pinching');
+      hand.style.transition = 'transform 280ms ease-out';
+      hand.style.transform = 'translate(0px, 0px)';
+
+      if (!(await wait(280, currentRunId))) return false;
+      return true;
+    }
+
+    // Chiến thuật khóa chết mốc thua 3k + 1 (7 -> 4 -> 1)
+    function computeBotTake(rem) {
+      if (rem <= 1) return rem;
+      const optimal = (rem - 1) % STEP;
+      return optimal === 0 ? 1 : optimal;
+    }
+
+    async function handlePlayerTake(count) {
+      if (turn !== 'PLAYER' || isAnimating) return;
+      if (count < 1 || count > MAX_TAKE || count > remaining) return;
+
+      const currentRunId = runId;
+      isAnimating = true;
+      turn = 'ANIMATING';
+      updateUI();
+
+      const okPlayer = await animateGrab('PLAYER', takenIndex, count, currentRunId);
+      if (!okPlayer) return;
+
+      takenIndex += count;
+      remaining -= count;
+
+      if (remaining === 0) {
+        turn = 'GAME_OVER';
+        isAnimating = false;
+        updateUI();
+        playLoseSound();
+        launchConfetti();
+        endOverlay.classList.add('show');
+        replayWrap.classList.add('show');
+        return;
+      }
+
+      turn = 'BOT';
+      updateUI();
+      if (!(await wait(210, currentRunId))) return;
+
+      const botTake = computeBotTake(remaining);
+      const okBot = await animateGrab('BOT', takenIndex, botTake, currentRunId);
+      if (!okBot) return;
+
+      takenIndex += botTake;
+      remaining -= botTake;
+
+      turn = 'PLAYER';
+      isAnimating = false;
+      updateUI();
+    }
+
+    function resetGame() {
+      runId += 1;
+      if (confettiRAF) {
+        cancelAnimationFrame(confettiRAF);
+        confettiRAF = null;
+      }
+      confettiCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+      grabbedLayer.innerHTML = '';
+
+      [humanHand, robotHand].forEach((hand) => {
+        hand.classList.remove('pinching');
+        hand.style.transition = 'none';
+        hand.style.transform = 'translate(0px, 0px)';
+      });
+
+      slotElements.forEach((slot) => slot.classList.remove('taken'));
+
+      takenIndex = 0;
+      remaining = INITIAL_COUNT;
+      turn = 'PLAYER';
+      isAnimating = false;
+      endOverlay.classList.remove('show');
+      replayWrap.classList.remove('show');
+      updateUI();
+    }
+
+    camBtn.addEventListener('click', async () => {
+      if (mediaStream) {
+        mediaStream.getTracks().forEach((t) => t.stop());
+        mediaStream = null;
+        camVideo.srcObject = null;
+        camVideo.classList.remove('active');
+        camBtn.classList.remove('active');
+        return;
+      }
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user' },
+          audio: false,
+        });
+        camVideo.srcObject = mediaStream;
+        camVideo.classList.add('active');
+        camBtn.classList.add('active');
+      } catch {
+        alert('Không mở được camera. Trình duyệt chỉ cho phép camera qua https:// hoặc localhost.');
+      }
+    });
+
+    soundBtn.addEventListener('click', () => {
+      soundEnabled = !soundEnabled;
+      soundBtn.textContent = soundEnabled ? '🔊' : '🔇';
+      soundBtn.classList.toggle('active', soundEnabled);
+    });
+
+    btnTake2.addEventListener('click', () => handlePlayerTake(2));
+    btnTake1.addEventListener('click', () => handlePlayerTake(1));
+    btnReset.addEventListener('click', resetGame);
+    quickResetBtn.addEventListener('click', resetGame);
+
+    window.addEventListener('keydown', (e) => {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === '1') handlePlayerTake(1);
+      else if (e.key === '2') handlePlayerTake(2);
+      else if (e.key === 'r' || e.key === 'R') resetGame();
+    });
+
+    buildRabbits();
+    resetGame();
+  </script>
+</body>
+</html>
